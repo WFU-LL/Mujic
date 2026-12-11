@@ -1,0 +1,11 @@
+torch>=2.0
+torchvision>=0.15
+transformers>=4.36
+numpy>=1.23
+pandas>=1.5
+scikit-learn>=1.2
+Pillow>=9.0
+PyYAML>=6.0
+tqdm>=4.64
+tensorboard>=2.12
+opencv-python-headless>=4.7

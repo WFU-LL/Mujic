@@ -1,0 +1,1 @@
+patient_id,overlays_image,ct_image,mask_image,case_description,age,bmi,tumor_size,gender,smoking_status,family_history,label,pathology_images

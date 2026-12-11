@@ -1,0 +1,106 @@
+# 知识图谱查询配置
+# 该文件定义了从知识图谱中检索信息的各种Cypher查询语句
+
+# 病人相关查询
+patient_queries:
+  # 查询病人的基本条件信息
+  conditions:
+    query: |
+      MATCH (p:Patient {id: $patient_id})-[:HAS_CONDITION]->(c:Condition)
+      RETURN c.name AS name, c.probability AS probability
+      ORDER BY c.probability DESC
+      LIMIT 5
+    description: "获取与病人相关的医疗条件及其概率"
+
+  # 查询病人的突变基因信息
+  mutations:
+    query: |
+      MATCH (p:Patient {id: $patient_id})-[:HAS_GENE]->(g:Gene)-[:HAS_MUTATION]->(m:Mutation)
+      RETURN g.name AS gene, m.name AS mutation, m.impact AS impact
+      ORDER BY m.impact DESC
+      LIMIT 3
+    description: "获取病人的基因突变信息"
+
+  # 查询病人的治疗方案
+  treatments:
+    query: |
+      MATCH (p:Patient {id: $patient_id})-[:HAS_TREATMENT]->(t:Treatment)
+      RETURN t.name AS treatment, t.efficacy AS efficacy, t.start_date AS start_date
+      ORDER BY t.start_date DESC
+    description: "获取病人的治疗方案历史"
+
+# EGFR突变相关查询
+egfr_queries:
+  # 查询EGFR突变类型
+  mutation_types:
+    query: |
+      MATCH (g:Gene {name: 'EGFR'})-[:HAS_MUTATION]->(m:Mutation)
+      RETURN m.name AS mutation, m.impact AS impact, m.frequency AS frequency
+      ORDER BY m.frequency DESC
+    description: "获取EGFR基因的常见突变类型"
+
+  # 查询EGFR突变与治疗响应关系
+  treatment_responses:
+    query: |
+      MATCH (g:Gene {name: 'EGFR'})-[:HAS_MUTATION]->(m:Mutation)-[:RESPONDS_TO]->(d:Drug)
+      RETURN m.name AS mutation, d.name AS drug, d.response_rate AS response_rate
+      ORDER BY d.response_rate DESC
+    description: "获取EGFR突变对不同药物的响应率"
+
+  # 查询EGFR突变与生存率关系
+  survival_rates:
+    query: |
+      MATCH (g:Gene {name: 'EGFR'})-[:HAS_MUTATION]->(m:Mutation)-[:HAS_SURVIVAL_DATA]->(s:Survival)
+      RETURN m.name AS mutation, s.median_os AS median_overall_survival, 
+             s.median_pfs AS median_progression_free_survival
+      ORDER BY s.median_os DESC
+    description: "获取不同EGFR突变与生存率的关系"
+
+# 肺癌知识图谱查询
+lung_cancer_queries:
+  # 查询肺癌分期与生存率
+  staging:
+    query: |
+      MATCH (c:Cancer {type: 'lung'})-[:HAS_STAGE]->(s:Stage)-[:HAS_SURVIVAL_RATE]->(sr:SurvivalRate)
+      RETURN s.name AS stage, sr.five_year AS five_year_survival_rate, sr.description AS description
+      ORDER BY s.order
+    description: "获取肺癌不同分期的五年生存率"
+
+  # 查询肺癌生物标记物
+  biomarkers:
+    query: |
+      MATCH (c:Cancer {type: 'lung'})-[:HAS_BIOMARKER]->(b:Biomarker)
+      RETURN b.name AS biomarker, b.significance AS significance, b.prevalence AS prevalence
+      ORDER BY b.prevalence DESC
+    description: "获取肺癌相关的生物标记物"
+
+  # 查询肺癌与共病症的关联
+  comorbidities:
+    query: |
+      MATCH (c:Cancer {type: 'lung'})-[:ASSOCIATED_WITH]->(co:Comorbidity)
+      RETURN co.name AS comorbidity, co.impact_factor AS impact_factor, 
+             co.description AS description
+      ORDER BY co.impact_factor DESC
+      LIMIT 5
+    description: "获取与肺癌相关的常见共病症"
+
+# 医学影像查询
+imaging_queries:
+  # 查询CT特征与诊断的关联
+  ct_features:
+    query: |
+      MATCH (f:CTFeature)-[:INDICATES]->(d:Diagnosis)
+      WHERE d.name CONTAINS 'lung'
+      RETURN f.name AS feature, f.description AS description, d.name AS diagnosis,
+             f.sensitivity AS sensitivity, f.specificity AS specificity
+      ORDER BY f.sensitivity DESC, f.specificity DESC
+    description: "获取CT影像特征与肺部诊断的关联"
+
+  # 查询常见假阳性特征
+  false_positives:
+    query: |
+      MATCH (f:CTFeature)-[:CAUSES_FALSE_POSITIVE]->(d:Diagnosis {name: 'lung cancer'})
+      RETURN f.name AS feature, f.description AS description, 
+             f.false_positive_rate AS false_positive_rate
+      ORDER BY f.false_positive_rate DESC
+    description: "获取肺癌诊断中常见的CT影像假阳性特征" 

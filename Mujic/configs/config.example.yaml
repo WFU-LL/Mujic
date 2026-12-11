@@ -1,0 +1,296 @@
+# EGFR-MP 项目配置文件
+# 5分类版本：0-阴性，1-EGFR19，2-EGFR21，3-EGFR19+TP53，4-EGFR21+TP53
+
+# 数据路径配置 - 完整数据集 (4477样本)
+data:
+  data_dir: "./dataset/dataset"
+  csv_file: "./dataset/dataset/wide_table_data_5class_filled.csv"
+  image_dir: "./dataset/dataset/original"
+  mask_dir: "./dataset/dataset/masks"
+  overlay_dir: "./dataset/dataset/overlays"  # 带病灶标注的overlay图像目录
+  num_classes: 5  # 5分类设置
+  class_names: ["阴性", "EGFR19", "EGFR21", "EGFR19+TP53", "EGFR21+TP53"]
+
+# 模型配置
+model:
+  # 主模型路径 (使用本地权重) - 使用7B模型（内存友好）
+  model_path: "/home/a4201/checkpoints/Qwen2.5-7B-Instruct"
+  graph_rag_model_path: "./models/graph_rag_model.bin"
+  
+  # 模型详细配置
+  qwen:
+    model_name: "/home/a4201/checkpoints/Qwen2.5-7B-Instruct"
+    max_length: 2048
+    trainable: true
+    train_mode: "sft"  # 'sft', 'gpo', 'grpo'
+    lora_config:
+      r: 8
+      alpha: 16
+      target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      dropout: 0.1
+      bias: "none"
+      task_type: "CAUSAL_LM"
+    contrastive_weight: 0.1
+    max_grad_norm: 5.0   # 🔧 增大梯度裁剪阈值，允许更多梯度流动
+    learning_rate: 1e-4
+    use_8bit: false  # 7B模型不需要量化
+    use_4bit: false  # 7B模型内存充足，无需4bit量化
+    use_nested_quant: false
+    bnb_4bit_compute_dtype: "float16"
+    bnb_4bit_use_double_quant: false
+    medical_domain_prompts:
+      - '请对非小细胞肺癌患者进行EGFR突变状态的层次化分类预测。任务说明：本任务为5分类问题，包含层次化的3级分类结构。分类标签详细说明：【标签0-阴性】无EGFR突变，肿瘤为野生型；【标签1-EGFR19】仅存在EGFR 19号外显子缺失突变，无TP53共突变；【标签2-EGFR21】仅存在EGFR 21号外显子L858R点突变，无TP53共突变；【标签3-EGFR19+TP53】EGFR 19号外显子缺失突变伴TP53基因共突变；【标签4-EGFR21+TP53】EGFR 21号外显子L858R突变伴TP53基因共突变。层次化分析流程：第一层判断-区分阴性(无突变)与阳性(有EGFR突变)；第二层判断-确定EGFR突变类型(19号外显子缺失 vs 21号外显子点突变)；第三层判断-检测是否伴有TP53基因共突变。请基于CT影像、病灶蒙板区域和临床特征进行综合分析判断：'
+      - '基于多模态医学数据进行EGFR基因突变预测。分类体系：0-阴性(野生型，无突变)，1-EGFR19(19号外显子缺失)，2-EGFR21(21号外显子L858R突变)，3-EGFR19+TP53(19缺失+TP53共突变)，4-EGFR21+TP53(L858R+TP53共突变)。分析策略：采用层次化推理模式，先判断突变状态(阴性/阳性)，再确定EGFR类型(外显子19缺失/外显子21点突变)，最后检测TP53共突变状态(无/有)。输入数据：CT图像显示肿瘤形态学特征，病灶蒙板标记肿瘤边界，临床信息提供患者背景。请进行综合判断：'
+      - '非小细胞肺癌EGFR突变状态精准预测任务。目标：通过影像学和临床特征预测5种突变状态。类别定义：阴性-无EGFR突变的野生型肿瘤；EGFR19-19号外显子缺失突变(最常见的EGFR突变，约占45%)；EGFR21-21号外显子L858R点突变(第二常见，约占40%)；EGFR19+TP53-19号外显子缺失伴TP53抑癌基因突变(预后相对较差)；EGFR21+TP53-L858R突变伴TP53突变(需要精准治疗方案)。推理路径：Level1-基因突变检测(野生型vs突变型)→Level2-EGFR亚型识别(外显子19vs21)→Level3-TP53状态评估(共突变检测)。多模态输入：高分辨率CT图像+精确病灶分割蒙板+详细临床资料。请给出预测结果：'
+    
+  rag:
+    model_name: "/home/a4201/checkpoints/Qwen2.5-7B-Instruct"
+    max_length: 512
+    trainable: false
+    use_lightrag: true
+    embedding_model: "nomic-embed-text"  # 使用Ollama的nomic-embed-text模型
+    cache_size: 200
+    prompt_templates:
+      - "基于患者{patient_id}的病例描述，提供EGFR突变的相关医学知识:"
+      - "对于{description}，分析可能的EGFR突变类型和临床意义:"
+  
+  fusion:
+    image_dim: 1024
+    text_dim: 3584  # Qwen2.5-7B的隐藏维度
+    knowledge_dim: 512  # 知识图谱嵌入维度
+    fused_dim: 768  # 融合后特征维度
+    dropout: 0.1
+    # 🧪 实验/消融开关（默认保持与v2.3一致：Late Fusion + Knowledge Gate）
+    use_cross_modal_attention: false  # 是否启用跨模态注意力融合（可在B2中做消融）
+    num_attention_heads: 8            # 跨模态注意力头数（仅在use_cross_modal_attention=true时生效）
+    use_knowledge_gate: true          # 是否启用知识门控（B3中置false以验证门控必要性）
+  
+  # 🆕 病理图像编码器配置 (ConvNeXt_v2)
+  pathology:
+    enabled: true  # 是否启用病理分支
+    checkpoint_path: "checkpoints/ConvNeXt.pth"  # 预训练权重路径
+    model_type: "convnextv2_large"  # 模型类型: convnextv2_large, convnextv2_huge, convnextv2_base
+    num_classes: 5  # 分类数量
+    feature_dim: 1536  # ConvNeXt_v2 Large的特征维度
+    input_size: 384  # 病理图像输入尺寸
+    use_head_dropout: true  # 是否使用带Dropout的分类头
+    head_dropout_rate: 0.4  # Dropout率
+    freeze: true  # 是否冻结病理编码器参数
+    fuse_logits: true  # 🧪 是否进行logits级融合（B1中置false以验证输出级融合的边际贡献）
+  
+  # training配置已移动到主training部分
+  
+  grpo:
+    beta: 0.2
+    num_generations: 3
+    reference_model: "sft"
+    reward_scaling: 1.0
+    advantage_type: "normalized"
+    reward_metrics:
+      accuracy: 1.0
+      confidence: 0.5
+
+# 训练配置
+training:
+  batch_size: 4  # 7B模型的batch size
+  num_epochs: 50
+  learning_rate: 2e-5  # 【调整】降低学习率，从1e-4改为2e-5，避免模型震荡
+  weight_decay: 0.01  # 权重衰减
+  warmup_steps: 300   # 【调整】减少预热步数
+  max_grad_norm: 5.0   # 🔧 增大梯度裁剪阈值，原来1.0太小导致每步都被裁剪
+  patience: 15         # 【调整】增加耐心值，给模型更多学习机会
+  gradient_accumulation_steps: 8  # 【调整】减小梯度累积，加快更新频率
+  use_amp: true
+  use_gradient_checkpointing: true
+  mixed_precision: true  # 混合精度训练
+  fp16: true
+  # 类别不平衡处理 - 基于完整数据集(4477样本)的调整权重
+  # 【修正】由于使用了WeightedRandomSampler，Batch已经是平衡的。
+  # 此时不应再使用激进的Loss权重，否则会导致双重加权(Double Weighting)，使模型过分偏向稀有类。
+  use_class_weights: true
+  class_weights: [1.0, 1.0, 1.0, 1.0, 1.0]  # 恢复为均匀权重
+  # 模型改进
+  dropout: 0.2           # 降低dropout
+  label_smoothing: 0.1   # 增加标签平滑
+  # 温度调度：使用更低的温度以增强分类区分度
+  # 【重要调整】原来2.0太高导致softmax输出过于平坦，现在使用1.0-0.5
+  temperature_schedule:
+    initial: 1.0        # 降低初始温度，让模型从一开始就学习清晰的边界
+    final: 0.5          # 较低最终温度，增强预测置信度
+    schedule_type: "cosine"  # 余弦退火比线性更平滑
+    warmup_steps: 500   # 短暂预热
+  # 层次化损失权重配置
+  # 【调整说明】降低Final Loss权重，避免其在早期主导梯度
+  hierarchical_weights:
+    level1: 1.0          # 基础分类最重要
+    level2: 1.0          # 同等重要
+    level3: 1.0          # 同等重要
+    final: 1.0           # 降低Final权重，让模型先学好分层特征
+  # Focal Loss配置
+  focal_loss:
+    enabled: true
+    alpha: [1.0, 1.0, 1.0, 1.0, 1.0]  # 均匀权重
+    gamma: 1.0           # 🔧 从2.0降到1.0，减少对困难样本的过度关注和梯度爆炸
+  num_workers: 16  # 减少worker数量节省内存
+  adversarial: false
+  
+  # 模型保存策略 - 防止磁盘空间不足
+  save_strategy: "every_n_epochs"   # 改为定期保存，避免因F1未提升而无法保存
+  save_every_n_epochs: 20           # 每10个epoch保存一次，同时保留最佳模型逻辑
+  max_checkpoints: 2               # 最多保留2个检查点（当前最佳 + 上一个最佳）
+  save_optimizer_state: false      # 不保存优化器状态，节省空间
+  
+  # 日志和监控频率
+  log_steps: 50                    # 每50步记录一次日志
+  eval_steps: 200                  # 每200步评估一次（减少评估频率）
+  save_steps: 1000000                 # 如果按步数保存，每1000步保存一次
+  # 多GPU配置
+  distributed:
+    enabled: true
+    backend: "nccl"
+    find_unused_parameters: true
+    sync_bn: false  # 是否使用同步BatchNorm
+  # 内存优化配置
+  memory_optimization:
+    enable_cpu_offload: false  # CPU offload（如果需要可启用）
+    enable_activation_checkpointing: true
+    max_memory_usage: 0.9  # 最大内存使用率
+
+# -----------------------------
+# 🧪 Ablation switches (Chapter 7 runbook)
+# -----------------------------
+ablation:
+  disable_text: false       # A3/A6：禁用文本模态（仍保留其他模态）
+  disable_clinical: false   # A4/A6：禁用临床结构化特征
+  disable_knowledge: false  # A5/A6：禁用知识特征（建议同时关闭model.rag.use_lightrag）
+  disable_pathology: false  # A2/A6：禁用病理输入（更严格的“缺失模态”模拟）
+
+# 分类器结构配置
+classifier:
+  use_hierarchical: true  # B4：置false可切换为直接5分类头
+
+# 损失项权重配置（与Classifer.compute_hierarchical_loss对齐）
+# 说明：先前 weight_final=0.2 且 level 权重过低 → 层次头几乎不学（head AUC≈0.55），
+# 而扁平 M0 以 weight≈1 训 5 类头，对照不公平。现提高 Final 与 L1/L2/L3。
+loss:
+  weight_final: 1.0
+  weight_conditional: 0.1
+  weight_alignment: 0.05
+  weight_confidence: 0.02
+  focal_gamma: 1.0
+  use_dynamic_level_weights: false
+  weight_levels: [0.5, 1.0, 0.6]  # 加重 L2（19 vs 21）
+  detach_level_probs: false       # false=Final 反传可更新 L1/L2/L3 头
+
+# 设备配置
+device: "cuda"  # "cuda" 或 "cpu"
+
+# 输出路径
+output:
+  model_save_dir: "./models"
+  log_dir: "./logs"
+  tensorboard_dir: "./logs/tensorboard"
+
+# 图像处理
+image:
+  size: [512, 512]
+
+# 知识图谱配置
+knowledge_graph:
+  neo4j_uri: "bolt://localhost:7687"
+  neo4j_credentials:
+    user: "neo4j"
+    password: "password"
+
+# LightRAG配置  
+lightrag:
+  working_dir: "./data/EGFR-MP-data/lightrag_dataset"
+  ollama_host: "http://localhost:11434"
+  llm_model_name: "qwen3-vl:30b"  # 🆕 使用多模态视觉-语言模型
+  embed_model_name: "nomic-embed-text"  # 使用nomic-embed-text作为嵌入模型
+  num_ctx: 8192  # 上下文窗口
+  max_token_size: 8192
+  # 🆕 多模态视觉分析配置
+  vision_enabled: true
+  vision_model: "qwen3-vl:30b"
+  use_precomputed_vision_analysis: true  # 使用预计算的缓存而非实时分析
+  image_analysis:
+    enabled: true
+    analyze_overlay: true  # 分析overlay病灶标注图像
+    analyze_ct: false       # CT图像通过DINO处理，不需要重复分析
+    max_image_size: 512     # 缩小图像加快处理速度（从1024改为512）
+    timeout: 60             # 增加超时时间（秒）
+    cache_results: true     # 缓存分析结果避免重复计算
+  entity_types:
+    - "gene"
+    - "mutation"
+    - "drug"
+    - "biomarker"
+    - "cancer"
+    - "symptom"
+    - "treatment"
+
+# 数据加载器配置
+dataloader:
+  batch_size: 4  # 与training.batch_size保持一致
+  num_workers: 4
+  pin_memory: true
+  shuffle: true
+  drop_last: true
+
+# 优化器配置  
+optimizer:
+  learning_rate: 2e-6
+  weight_decay: 1e-4
+  max_grad_norm: 0.5
+
+# Ollama Configuration (for LightRAG & Vision Analysis)
+ollama:
+  name: "qwen3-vl:30b"  # 🆕 多模态视觉-语言模型
+  base_url: "http://localhost:11434"
+  vision_capable: true  # 🆕 标记为支持视觉输入
+  temperature: 0.1
+  top_p: 0.95
+  max_tokens: 4096
+  context_window: 8192
+  num_ctx: 8192
+  num_gpu: 1
+  num_thread: 8
+  repeat_penalty: 1.1
+  seed: 42
+  num_keep: 48
+  stop: []
+  tfs_z: 1
+  num_predict: 256
+  top_k: 40
+  repeat_last_n: 64
+  typical_p: 0.95
+  presence_penalty: 0.1
+  frequency_penalty: 0.1
+  mirostat_mode: 0
+  mirostat_tau: 5.0
+  mirostat_eta: 0.1
+  rope_freq_base: 10000.0
+  rope_freq_scale: 1.0
+  num_gqa: 8
+  rms_norm_eps: 1e-5
+  logits_all: false
+  vocab_only: false
+  use_mmap: true
+  use_mlock: false
+  embedding: false
+  rope_scaling: null
+
+# Additional Paths Configuration
+paths:
+  output_dir: "outputs"
+  model_dir: "models"
+  cache_dir: "cache"
+  log_dir: "logs"
+
+# Logging Configuration
+logging:
+  level: "INFO"
+  format: "%(asctime)s - %(levelname)s - %(message)s"
+
+# 训练保存配置已合并到主training部分
